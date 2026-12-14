@@ -95,7 +95,7 @@
       <div id="ma-price" class="ma-price"></div>
       <div id="ma-texto" class="ma-texto"></div>
       <a class="ma-btn ma-btn--navy ma-btn--full" href="#" data-wa="resultado" target="_blank" rel="noopener">Quero uma avaliação personalizada <span aria-hidden="true">↘</span></a>
-      <div class="ma-nav ma-nav--res"><button type="button" class="ma-back" data-next="3">Alterar dados</button><button type="button" class="ma-back" id="ma-nova">Nova avaliação</button></div>
+      <div class="ma-nav ma-nav--res"><button type="button" class="ma-back" id="ma-alterar">Alterar dados</button><button type="button" class="ma-back" id="ma-nova">Nova avaliação</button></div>
      </div>
     </section>
 
@@ -156,10 +156,11 @@ var CONFIG = {
  whatsapp: '554733413002',
  mensagemWhats: 'Olá, gostaria de deixar meu imóvel para venda ou locação.',
  // botão "Quero uma avaliação personalizada", no resultado da calculadora
- mensagemResultado: 'Fiz a avaliação do meu imóvel na calculadora da Max e gostaria de falar com um atendente de captação.',
- lembrarDias: 30 // quem já converteu volta direto para a calculadora durante esse período
+ mensagemResultado: 'Fiz a avaliação do meu imóvel na calculadora da Max e gostaria de falar com um atendente de captação.'
 };
-var CHAVE = 'maxAvaliaLiberado';
+// Cada avaliação passa pelo formulário do RD (cada conversão vira um lead no Imoview).
+// Nada fica guardado no navegador. A chave abaixo era usada até 12/2026 e é apagada para quem ainda a tiver.
+try { localStorage.removeItem('maxAvaliaLiberado'); } catch (e) {}
 var TOTAL = 4;
 var NOMES = { 1: 'Seus dados', 2: 'Sobre o imóvel', 3: 'Características', 4: 'Sua estimativa' };
 var $ = function (id) { return document.getElementById('ma-' + id); };
@@ -304,19 +305,15 @@ function carregaRD() {
 }
 
 // ===================== LIBERAÇÃO DA CALCULADORA =====================
-function guarda(d) { try { localStorage.setItem(CHAVE, JSON.stringify({ t: Date.now(), cidade: d.cidade || '', objetivo: d.objetivo || '' })); } catch (e) {} }
-function lembrado() {
- try {
-  var d = JSON.parse(localStorage.getItem(CHAVE) || 'null');
-  if (d && Date.now() - d.t < CONFIG.lembrarDias * 864e5) return d;
- } catch (e) {}
- return null;
-}
+// usa sempre a resposta mais recente do formulário (venda/aluguel e cidade)
 function preenche(id, valor) {
  var sel = $(id);
- if (!valor || !sel || sel.value) return;
+ if (!valor || !sel) return;
  var op = [].filter.call(sel.options, function (o) { return !o.disabled && norm(o.value || o.textContent) === norm(valor); })[0];
- if (op) { sel.value = op.value || op.textContent; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+ if (!op) return;
+ var v = op.value || op.textContent;
+ if (sel.value === v) return;
+ sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true }));
 }
 var liberada = false;
 function liberar(d, agora) {
@@ -327,7 +324,6 @@ function liberar(d, agora) {
   $('calc').hidden = false;
   preenche('fin', d.objetivo);
   preenche('cidade', d.cidade);
-  guarda(d);
  }
  var primeiro = String(d.nome || '').split(/\s+/)[0];
  $('ola').textContent = primeiro ? primeiro + ', agora conte sobre o imóvel' : 'Agora, conte sobre o imóvel';
@@ -337,6 +333,15 @@ function liberar(d, agora) {
   setTimeout(function () { try { $('ola').focus({ preventScroll: true }); } catch (e) {} }, 60);
   try { (window.dataLayer = window.dataLayer || []).push({ event: 'max_avalia_calculadora_liberada' }); } catch (e) {}
  }
+}
+// Volta à etapa 1 com o formulário do RD vazio: a próxima estimativa só sai depois de uma nova conversão.
+function voltaAoFormulario() {
+ liberada = false; lead = {};
+ $('calc').hidden = true;
+ var host = document.getElementById(CONFIG.rdFormId);
+ if (host) { host.innerHTML = ''; host.removeAttribute('data-ma-form'); }
+ show(1); rolaParaCard();
+ carregaRD();
 }
 
 // ===================== CALCULADORA =====================
@@ -579,20 +584,21 @@ $('go').addEventListener('click', function () {
   if (ok) $('res').classList.remove('ma-hide'); else show(3);
  });
 });
+// "Alterar dados": mantém o que foi preenchido sobre o imóvel, mas pede o formulário de novo
+$('alterar').addEventListener('click', voltaAoFormulario);
+// "Nova avaliação": limpa tudo e volta ao formulário
 $('nova').addEventListener('click', function () {
  root.querySelectorAll('.ma-calc input').forEach(function (i) { if (i.type === 'checkbox') i.checked = false; else i.value = ''; });
- ['tipo', 'dest', 'cond'].forEach(function (id) { $(id).selectedIndex = 0; });
+ ['fin', 'tipo', 'cidade', 'dest', 'cond'].forEach(function (id) { $(id).selectedIndex = 0; });
  FOTOS.forEach(function (f) { URL.revokeObjectURL(f.url); }); FOTOS.length = 0; renderFotos();
- toggleCond(); toggleDif(); show(2); rolaParaCard();
+ toggleCond(); toggleDif();
+ voltaAoFormulario();
 });
 
 // ===================== INÍCIO =====================
 // API de apoio: window.rdpMaxAvalia.reiniciar() volta ao formulário (útil em testes).
-window.rdpMaxAvalia = {
- reiniciar: function () { try { localStorage.removeItem(CHAVE); } catch (e) {} location.reload(); }
-};
-var antes = lembrado();
-if (antes) liberar(antes, false); else show(1);
+window.rdpMaxAvalia = { reiniciar: voltaAoFormulario };
+show(1);
 carregaRD();
 })();
 </script>
